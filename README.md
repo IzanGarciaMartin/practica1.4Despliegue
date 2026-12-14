@@ -2,26 +2,27 @@
 
 ## 1. Objetivo
 
-El objetivo de esta práctica es configurar una aplicación web para que funcione mediante HTTPS, utilizando Apache y un certificado SSL/TLS autofirmado.
+Configurar Apache para servir una aplicación web mediante HTTPS utilizando un certificado SSL/TLS autofirmado generado con OpenSSL.
 
-Para ello, he partido de la configuración de una instancia Ubuntu con LAMP y he preparado scripts Bash para automatizar la generación del certificado y la configuración del servidor web.
+El proceso consiste en:
+1. Preparar las variables del certificado.
+2. Generar el certificado y su clave privada.
+3. Configurar Apache para utilizar HTTPS.
+4. Redirigir las peticiones HTTP a HTTPS.
+5. Comprobar que el servidor funciona correctamente.
 
-## 2. Requisitos previos
+## 2. Requisitos
 
-Para realizar esta práctica se han utilizado los siguientes recursos:
+- Instancia EC2 Ubuntu ya preparada.
+- Acceso SSH.
+- Apache instalado y funcionando.
+- OpenSSL instalado.
+- Puertos 80 y 443 disponibles.
+- Repositorio de la práctica.
 
-- Una instancia EC2 con Ubuntu en AWS.
-- Acceso a la instancia mediante SSH desde Visual Studio Code.
-- Apache, PHP y MySQL instalados.
-- OpenSSL para generar el certificado.
-- Un grupo de seguridad de AWS con los puertos necesarios habilitados:
-  - **22/TCP:** acceso SSH.
-  - **80/TCP:** acceso HTTP.
-  - **443/TCP:** acceso HTTPS.
+> En esta práctica se parte de una máquina que ya tiene LAMP instalado. El script `install-lamp.sh` se utiliza únicamente si fuera necesario instalar el entorno desde cero.
 
 ## 3. Estructura del proyecto
-
-El repositorio contiene los archivos de configuración de Apache y los scripts necesarios para automatizar el proceso.
 
 ```text
 practica1.4Despliegue/
@@ -29,6 +30,10 @@ practica1.4Despliegue/
 ├── conf/
 │   ├── 000-default.conf
 │   └── default-ssl.conf
+├── evidencias/
+│   ├── 01-ejecucion-script-certificado.png
+│   ├── 02-conexion-no-segura.png
+│   └── 03-detalles-certificado.png
 └── scripts/
     ├── .env
     ├── .env.example
@@ -36,44 +41,91 @@ practica1.4Despliegue/
     └── setup_selfsigned_certificate.sh
 ```
 
-## 4. Generación del certificado autofirmado
+## 4. Procedimiento de ejecución
 
-Para generar el certificado se ha utilizado OpenSSL mediante el script `scripts/setup_selfsigned_certificate.sh`.
+### Paso 1. Descargar el repositorio
 
-El script obtiene los datos necesarios del archivo `scripts/.env`, donde se configuran los campos del certificado, como el país, la provincia, la organización, el nombre común y el correo electrónico.
+```bash
+git clone https://github.com/IzanGarciaMartin/practica1.4Despliegue.git
+cd practica1.4Despliegue
+```
 
-Se genera un certificado con una validez de 365 días y una clave RSA de 2048 bits. Los archivos generados se guardan en las siguientes ubicaciones:
+### Paso 2. Preparar las variables del certificado
 
-- Certificado: `/etc/ssl/certs/apache-selfsigned.crt`
-- Clave privada: `/etc/ssl/private/apache-selfsigned.key`
+Crear el archivo `.env` a partir de la plantilla:
 
-También se incluye una extensión Subject Alternative Name (SAN) para identificar la dirección configurada en el certificado.
+```bash
+cp scripts/.env.example scripts/.env
+```
 
-Para ejecutar el script se utiliza el siguiente comando desde el directorio del proyecto:
+Editar el archivo:
+
+```bash
+nano scripts/.env
+```
+
+Rellenar las siguientes variables:
+
+| Variable | Contenido |
+|---|---|
+| `OPENSSL_COUNTRY` | Código del país (ES). |
+| `OPENSSL_PROVINCE` | Provincia. |
+| `OPENSSL_LOCALITY` | Localidad. |
+| `OPENSSL_ORGANIZATION` | Organización. |
+| `OPENSSL_ORGUNIT` | Unidad organizativa. |
+| `OPENSSL_COMMON_NAME` | IP pública o dominio utilizado para acceder a la web. |
+| `OPENSSL_EMAIL` | Correo electrónico. |
+
+**IMPORTANTE:** `OPENSSL_COMMON_NAME` debe coincidir con la dirección que se utilizará en el navegador.
+
+El script genera automáticamente el SAN:
+- Si se introduce una dirección IP, utiliza `IP:`.
+- Si se introduce un dominio, utiliza `DNS:`.
+
+Guardar con `Ctrl + O`, confirmar con Enter y salir con `Ctrl + X`.
+
+### Paso 3. Ejecutar el script principal
 
 ```bash
 sudo bash scripts/setup_selfsigned_certificate.sh
 ```
 
-El script copia las configuraciones de Apache, habilita los módulos SSL y rewrite, activa el sitio HTTPS y comprueba la configuración antes de recargar el servicio.
+Este script realiza automáticamente las siguientes operaciones:
 
-### Evidencia 1. Ejecución del script
+1. Comprueba que existe `scripts/.env`.
+2. Carga y valida las variables necesarias.
+3. Genera el certificado y la clave privada con OpenSSL.
+4. Configura los permisos de ambos archivos.
+5. Copia los archivos de configuración de Apache.
+6. Habilita los módulos SSL y rewrite.
+7. Habilita el sitio HTTPS.
+8. Comprueba la configuración de Apache.
+9. Recarga el servicio Apache.
 
-![](evidencias/script-certificado.png)
+**Archivos generados:**
+
+| Archivo | Ubicación |
+|---|---|
+| Certificado | `/etc/ssl/certs/apache-selfsigned.crt` |
+| Clave privada | `/etc/ssl/private/apache-selfsigned.key` |
+
+El certificado tiene una validez de 365 días y utiliza RSA de 2048 bits.
 
 ## 5. Configuración de Apache
 
-Se han preparado dos archivos de configuración dentro del directorio `conf/`.
+Los archivos de configuración se encuentran en `conf/`.
 
-### `000-default.conf`
+### 5.1. `000-default.conf`
 
-Este archivo configura el sitio HTTP, servido a través del puerto 80. Se ha añadido una regla de reescritura para redirigir las peticiones HTTP a HTTPS.
+Configura el sitio HTTP mediante el puerto 80.
 
-### `default-ssl.conf`
+Incluye una regla de redirección permanente (301) para enviar las peticiones HTTP a HTTPS.
 
-Este archivo configura el sitio HTTPS mediante el puerto 443. Incluye las directivas necesarias para activar SSL y especificar la ubicación del certificado y de su clave privada.
+### 5.2. `default-ssl.conf`
 
-Las directivas principales utilizadas son:
+Configura el sitio HTTPS mediante el puerto 443.
+
+Las directivas principales son:
 
 ```apache
 SSLEngine on
@@ -81,40 +133,88 @@ SSLCertificateFile /etc/ssl/certs/apache-selfsigned.crt
 SSLCertificateKeyFile /etc/ssl/private/apache-selfsigned.key
 ```
 
-De esta forma, Apache puede atender las peticiones HTTPS utilizando el certificado generado.
+Indican a Apache que active SSL y dónde encontrar el certificado y la clave privada.
 
-## 6. Comprobación del acceso mediante HTTPS
+## 6. Comprobaciones
 
-Una vez ejecutado el script y recargado Apache, se ha comprobado el acceso a la aplicación mediante la dirección HTTPS de la instancia EC2.
-
-Al tratarse de un certificado autofirmado, el navegador muestra una advertencia indicando que la conexión no es segura o que el certificado no es de confianza. Esto es normal, ya que el certificado no ha sido emitido por una autoridad certificadora reconocida.
-
-### Evidencia 2. Advertencia del navegador
-
-La siguiente captura muestra el mensaje de seguridad que aparece al acceder al sitio mediante HTTPS.
-
-![](evidencias/conexion-no-segura.png)
-
-### Evidencia 3. Detalles del certificado
-
-En esta captura se muestran los detalles del certificado utilizado por el sitio, incluyendo su información de identificación y los datos de validez.
-
-![](evidencias/detalles-certificado-navegador.png)
-
-## 7. Comprobaciones realizadas
-
-Para verificar la configuración del servidor se han utilizado los siguientes comandos:
+### 6.1. Comprobar la sintaxis de Apache
 
 ```bash
 sudo apache2ctl configtest
+```
+
+Resultado esperado:
+
+```text
+Syntax OK
+```
+
+### 6.2. Comprobar el estado de Apache
+
+```bash
 sudo systemctl status apache2 --no-pager
+```
+
+El servicio debe aparecer como `active (running)`.
+
+### 6.3. Comprobar HTTPS
+
+```bash
 curl -k -I https://localhost
 ```
 
-Con estas comprobaciones se verifica la sintaxis de la configuración de Apache, el estado del servicio y la respuesta del servidor HTTPS.
+Se espera una respuesta HTTP correcta, normalmente `200 OK`.
 
-Además, se ha comprobado el acceso desde el navegador y la redirección desde HTTP a HTTPS.
+La opción `-k` permite realizar la petición aunque el certificado no esté firmado por una autoridad certificadora de confianza.
 
-## 8. Uso de la inteligencia artificial
+### 6.4. Comprobar la redirección HTTP
 
-Durante la realización de esta práctica he utilizado la inteligencia artificial como herramienta de apoyo para comprender el funcionamiento de los certificados autofirmados, revisar los archivos de configuración de Apache, preparar y corregir
+```bash
+curl -I http://localhost
+```
+
+Se espera una respuesta `301 Moved Permanently` que redirija a HTTPS.
+
+### 6.5. Comprobar desde el navegador
+
+Acceder a:
+
+```text
+https://IP_PUBLICA
+```
+
+O utilizar el dominio configurado en el certificado.
+
+Al ser un certificado autofirmado, el navegador mostrará una advertencia de seguridad. Es normal: el certificado no ha sido emitido por una autoridad certificadora reconocida.
+
+## 7. Problemas frecuentes
+
+| Problema | Posible solución |
+|---|---|
+| No existe `scripts/.env` | Ejecutar `cp scripts/.env.example scripts/.env` y rellenarlo. |
+| Faltan variables del certificado | Revisar los campos de `scripts/.env`. |
+| Error en `apache2ctl configtest` | Revisar los archivos de configuración de Apache. |
+| Apache no arranca | Consultar `sudo systemctl status apache2` y `sudo journalctl -u apache2 -n 50 --no-pager`. |
+| No funciona HTTPS | Comprobar que SSL está habilitado y que existen el certificado y la clave privada. |
+| El navegador muestra una advertencia | Es normal al utilizar un certificado autofirmado. |
+| El certificado no coincide con la dirección | Revisar `OPENSSL_COMMON_NAME` y regenerar el certificado. |
+
+## 8. Uso de inteligencia artificial
+
+Durante la realización de esta práctica se ha utilizado inteligencia artificial como herramienta de apoyo para comprender los certificados autofirmados, revisar las configuraciones de Apache, preparar los scripts y resolver errores durante el proceso.
+
+La configuración final y las comprobaciones se han realizado sobre la propia instancia EC2.
+
+## 9. Evidencias
+
+### Evidencia 1. Ejecución del script de generación del certificado
+
+![Ejecución del script](evidencias/01-ejecucion-script-certificado.png)
+
+### Evidencia 2. Advertencia del navegador al acceder mediante HTTPS
+
+![Advertencia del navegador](evidencias/02-conexion-no-segura.png)
+
+### Evidencia 3. Detalles del certificado autofirmado
+
+![Detalles del certificado](evidencias/03-detalles-certificado.png)
